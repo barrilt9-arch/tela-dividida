@@ -2,3 +2,7 @@ ios/build/
 ios/sim/
 ios/*.xcodeproj/
 ios/Info.plist
+android/.gradle/
+android/**/build/
+android/local.properties
+*.jks
