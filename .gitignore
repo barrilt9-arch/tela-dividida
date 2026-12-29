@@ -1,0 +1,4 @@
+ios/build/
+ios/sim/
+ios/*.xcodeproj/
+ios/Info.plist

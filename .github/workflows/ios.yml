@@ -1,0 +1,48 @@
+name: Montar app do iPhone
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  montar:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Montar para iPhone
+        run: |
+          set -o pipefail
+          brew install xcodegen
+          cd ios && xcodegen
+          xcodebuild -project TelaDividida.xcodeproj -scheme TelaDividida -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ../log.txt | tail -40
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/TelaDividida.app Payload/
+          zip -qry ../TelaDividida.ipa Payload
+      - name: Testar no simulador com sites reais
+        run: |
+          cd ios
+          xcodebuild -project TelaDividida.xcodeproj -scheme TelaDividida -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath sim CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -5
+          ID=$(xcrun simctl list devices available | grep -E 'iPhone 1[5-7]' | head -1 | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot $ID; xcrun simctl bootstatus $ID -b
+          xcrun simctl install $ID sim/Build/Products/Debug-iphonesimulator/TelaDividida.app
+          B=com.barrilt9.teladividida; mkdir -p ../fotos
+          foto() { xcrun simctl terminate $ID $B 2>/dev/null || true
+            xcrun simctl spawn $ID defaults write $B site_cima "$2"; xcrun simctl spawn $ID defaults write $B site_baixo "$3"
+            xcrun simctl spawn $ID defaults write $B site_baixo_computador -bool $4
+            xcrun simctl launch $ID $B; sleep 35; xcrun simctl io $ID screenshot ../fotos/$1.png; }
+          foto 1 https://m.youtube.com/ https://www.instagram.com/ false
+          foto 2 https://www.facebook.com/ https://web.whatsapp.com/ true
+      - name: Guardar fotos do teste
+        if: always()
+        run: |
+          mkdir -p saida && cp fotos/*.png log.txt saida/ 2>/dev/null || true
+          cd saida && git init -q -b testes && git add -A
+          git -c user.name=bot -c user.email=bot@users.noreply.github.com commit -qm "Fotos do teste"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" testes
+      - name: Publicar o arquivo do app
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view iphone >/dev/null 2>&1 || gh release create iphone --title "App para iPhone" --notes "Instale o TelaDividida.ipa pelo computador, com o Sideloadly."
+          gh release upload iphone TelaDividida.ipa --clobber
